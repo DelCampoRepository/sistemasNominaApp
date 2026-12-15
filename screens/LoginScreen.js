@@ -29,13 +29,14 @@ import { ApiError } from "../services/apiClient";
 import PatronLock from "../src/components/PatronLock";
 import { existePatron, validarPatron } from "../utils/patronUtils";
 import { useSesionStore } from "../store/useSesionStore";
+import { APP_VERSION, APP_BUILD } from "../utils/appVersion";
 
 export default function LoginScreen({ navigation }) {
 
 
   const [passwordVisible, setPasswordVisible] = useState(false);
-  const [inputUser, setInputUser] = useState("Jefnavcos41");
-  const [inputPassword, setInputPassword] = useState("Jncos41");
+  const [inputUser, setInputUser] = useState("");
+  const [inputPassword, setInputPassword] = useState("");
   const [realmInstance, setRealmInstance] = useState(null);
   const [desbloquear, setDesbloquear] = useState(false);
   const [MostraModal, setMostraModal] = useState(false);
@@ -523,6 +524,7 @@ async function BorrarDatos() {
           </View>
 
           <Text style={styles.footer}>Del Campo y Asociados S.A. de C.V.</Text>
+          <Text style={styles.footerVersion}>v{APP_VERSION} (build {APP_BUILD})</Text>
 
           {/* Herramientas de desarrollo — NO USAR EN PRODUCCION */}
           <View style={styles.devBar}>
@@ -678,6 +680,12 @@ const styles = StyleSheet.create({
     color: "#9ca3af",
     fontSize: 11,
     marginTop: 22
+  },
+  footerVersion: {
+    textAlign: "center",
+    color: "#9ca3af",
+    fontSize: 10,
+    marginTop: 4
   },
   devBar: {
     flexDirection: "row",

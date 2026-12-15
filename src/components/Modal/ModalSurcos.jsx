@@ -19,6 +19,7 @@ import { useSurcos } from "../../hooks/useSurcos";
 import { ahoraTimestamp, finDiaCuliacan, formatearFechaCuliacan, inicioDiaCuliacan } from "../../../utils/obtenerHoraCuliacan";
 
 import { fecha } from "../../../utils/generarHoraLimite";
+import { calcularAvanceEfectivoSurcos, buscarTabla } from "../../../utils/calcularAvanceSurcos";
 
 const redondear2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -62,6 +63,19 @@ const {
   const [rangoInicio, setRangoInicio] = useState("");
   const [rangoFin, setRangoFin] = useState("");
   const [mostrarRango, setMostrarRango] = useState(false);
+  const [anchoContenedor, setAnchoContenedor] = useState(0);
+
+  // Columnas y ancho de cada surco calculados a partir del ancho real del
+  // contenedor (medido con onLayout), no del ancho de la ventana completa:
+  // en tablets medianas el modal ocupa solo un 65% de la pantalla, así que
+  // usar `width` de la ventana sobredimensionaba los surcos y se cortaban
+  // en las orillas.
+  const columnasSurcos = anchoContenedor > 0
+    ? Math.max(4, Math.floor(anchoContenedor / 70))
+    : (width > 600 ? 6 : 5);
+  const anchoSurco = anchoContenedor > 0
+    ? Math.floor(anchoContenedor / columnasSurcos) - 12
+    : 51;
 
   const handleMarcarRango = () => {
     const inicio = parseInt(rangoInicio, 10);
@@ -93,7 +107,8 @@ const {
           seleccionado: true,
           avanceCompleto: surco.avanceTotalOtros + 1,
           fecha: new Date().toISOString(),
-          primerFraccionado
+          primerFraccionado,
+          avanceDeHoy: true
         };
       })
     );
@@ -252,7 +267,8 @@ function confirmarAvanceDecimal(){
            seleccionado: false,
            fecha: "",
            avanceCompleto: redondear2(avanceTotalOtros + valor),
-           primerFraccionado:false
+           primerFraccionado:false,
+           avanceDeHoy: false
           } : surco
         ));
       }
@@ -268,7 +284,8 @@ function confirmarAvanceDecimal(){
             seleccionado: true,
             avanceCompleto: redondear2(avanceTotalOtros + valor),
             fecha: new Date().toISOString(),
-            primerFraccionado:primerFraccionado
+            primerFraccionado:primerFraccionado,
+            avanceDeHoy: true
           } : surco,
 
           ));
@@ -284,12 +301,35 @@ function confirmarAvanceDecimal(){
 
   const hayDatos = Object.keys(datosActividad || {}).length > 0;
 
-  const avanceSeleccionado = redondear2(listaSurcos
-    .filter(surco => surco.codEmpleado === datosActividad.codigoEmpleado)
-    .reduce((acc, surco) => acc + surco.avanceAcum, 0));
+  const avanceSeleccionado = calcularAvanceEfectivoSurcos(
+    listaSurcos.filter(surco => surco.codEmpleado === datosActividad.codigoEmpleado),
+    {
+      codigoLote: datosActividad.codigoLote,
+      codigoNave: datosActividad.codigoNave,
+      codigoTabla: datosActividad.codigoTabla
+    },
+    realmInstance
+  );
 
   const jornalCalculado = datosActividad.Rendimiento
     ? avanceSeleccionado / datosActividad.Rendimiento
+    : 0;
+
+  // Metros reales que lleva trabajados el empleado en esta actividad/lote/
+  // nave/tabla: suma de avanceAcum * metros del surco (sin normalizar contra
+  // el rendimiento), a diferencia de avanceSeleccionado que sí se pondera.
+  const metrosTrabajados = redondear2(listaSurcos
+    .filter(surco => surco.codEmpleado === datosActividad.codigoEmpleado)
+    .reduce((acc, surco) => acc + (surco.avanceAcum || 0) * (surco.metrosSurco || 0), 0));
+
+  // Avances reales: los metros trabajados convertidos de nuevo a unidades de
+  // surco normal (Trabajado(m) / MetrosSurco normal de la tabla).
+  const tablaActual = realmInstance
+    ? buscarTabla(realmInstance, datosActividad.codigoLote, datosActividad.codigoNave, datosActividad.codigoTabla)
+    : null;
+  const metrosNormalTabla = tablaActual?.MetrosSurco || 0;
+  const avancesReales = metrosNormalTabla
+    ? redondear2(metrosTrabajados / metrosNormalTabla)
     : 0;
 
   return (
@@ -350,6 +390,14 @@ function confirmarAvanceDecimal(){
                 <View style={styles.metrica}>
                   <Text style={styles.metricaLabel}>Jornal</Text>
                   <Text style={styles.metricaValor}>{jornalCalculado.toFixed(2)}</Text>
+                </View>
+                <View style={styles.metrica}>
+                  <Text style={styles.metricaLabel} numberOfLines={2}>Trabajado (m)</Text>
+                  <Text style={styles.metricaValor}>{metrosTrabajados.toFixed(2)}m</Text>
+                </View>
+                <View style={styles.metrica}>
+                  <Text style={styles.metricaLabel} numberOfLines={2}>Avances reales</Text>
+                  <Text style={styles.metricaValor}>{avancesReales.toFixed(2)}</Text>
                 </View>
               </View>
             </View>
@@ -448,9 +496,13 @@ function confirmarAvanceDecimal(){
 
          }
 
-        <View style={styles.contenedorSurcos}>
+        <View
+          style={styles.contenedorSurcos}
+          onLayout={(e) => setAnchoContenedor(e.nativeEvent.layout.width)}
+        >
           {listaSurcos.length - 1 > 0 && (
             <FlatList
+              key={`surcos-${columnasSurcos}`}
               data={listaSurcos}
               renderItem={({ item }) => (
                 <Surco
@@ -458,11 +510,12 @@ function confirmarAvanceDecimal(){
                   onPressSurco={handlePress}
                   onLongPressSurco={handleLongPress}
                   setSumadorSurcos={setSumadorSurcos}
+                  anchoItem={anchoSurco}
                 />
               )}
               keyExtractor={(item) => item.surco.toString()}
               horizontal={false}
-              numColumns={  width > 600 ?6:5}
+              numColumns={columnasSurcos}
               contentContainerStyle={styles.flatlistContent}
             />
           )}
@@ -579,11 +632,13 @@ const styles = StyleSheet.create({
   },
   metricasFila: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between"
   },
   metrica: {
     alignItems: "center",
-    flex: 1
+    minWidth: "30%",
+    marginTop: 8
   },
   metricaLabel: {
     fontSize: 10,

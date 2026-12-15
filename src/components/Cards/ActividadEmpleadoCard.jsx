@@ -10,6 +10,14 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { ahoraTimestamp, expiracionDosHoras, finDiaCuliacan, inicioDiaCuliacan } from "../../../utils/obtenerHoraCuliacan";
+import {
+  esActividadPorSurco,
+  calcularAvanceEfectivoSurcos,
+  calcularMetrosTrabajados,
+  obtenerMetrosNormalTabla
+} from "../../../utils/calcularAvanceSurcos";
+
+const redondear2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 export default function ActividadEmpleadoCard({
   item,
@@ -466,8 +474,9 @@ export default function ActividadEmpleadoCard({
   // Para actividades por surco (SCO) el avance se guarda en el schema "Surco"
   // (por surco) y nunca se refleja en ActiviadesPorEmpleado.avances/jornal,
   // así que lo calculamos sumando los surcos del empleado para esta actividad.
-  const esPorSurco = item.NomCortoUnidad?.trim() === "SCO";
-  const avanceSurcos = esPorSurco && realmInstance
+  const esPorSurco = esActividadPorSurco(item.NomCortoUnidad);
+  const ubicacionSurco = { codigoLote: item.codigoLote, codigoNave: item.codigoNave, codigoTabla: item.codigoTabla };
+  const surcosDelEmpleado = esPorSurco && realmInstance
     ? realmInstance
         .objects("Surco")
         .filtered(
@@ -481,13 +490,27 @@ export default function ActividadEmpleadoCard({
           inicioDiaCuliacan(),
           finDiaCuliacan()
         )
-        .reduce((acc, surco) => acc + surco.avanceAcum, 0)
+    : null;
+
+  const avanceSurcos = surcosDelEmpleado
+    ? calcularAvanceEfectivoSurcos(surcosDelEmpleado, ubicacionSurco, realmInstance)
     : null;
 
   const avanceMostrado = avanceSurcos !== null ? avanceSurcos : item.avances;
   const jornalMostrado = avanceSurcos !== null
     ? (item.Rendimiento ? avanceSurcos / item.Rendimiento : 0)
     : item.jornal;
+
+  // Mismos indicadores de metros que el modal "Avance por surcos".
+  const metrosTrabajados = surcosDelEmpleado
+    ? calcularMetrosTrabajados(surcosDelEmpleado, ubicacionSurco, realmInstance)
+    : null;
+  const metrosNormalTabla = esPorSurco && realmInstance
+    ? obtenerMetrosNormalTabla(realmInstance, ubicacionSurco)
+    : 0;
+  const avancesReales = metrosTrabajados !== null && metrosNormalTabla
+    ? redondear2(metrosTrabajados / metrosNormalTabla)
+    : null;
 
   return (
     <TouchableOpacity style={styles.Card} activeOpacity={0.8} onPress={handleOnPress}>
@@ -556,6 +579,18 @@ export default function ActividadEmpleadoCard({
           <Text style={styles.metricaLabel}>Avances</Text>
           <Text style={styles.metricaValor}>{avanceMostrado.toFixed(2)}</Text>
         </View>
+        {esPorSurco && (
+          <>
+            <View style={styles.metrica}>
+              <Text style={styles.metricaLabel} numberOfLines={2}>Trabajado (m)</Text>
+              <Text style={styles.metricaValor}>{metrosTrabajados.toFixed(2)}m</Text>
+            </View>
+            <View style={styles.metrica}>
+              <Text style={styles.metricaLabel} numberOfLines={2}>Avances reales</Text>
+              <Text style={styles.metricaValor}>{avancesReales.toFixed(2)}</Text>
+            </View>
+          </>
+        )}
       </View>
 
       <View style={styles.tiemposFila}>
@@ -687,11 +722,13 @@ const styles = StyleSheet.create({
   },
   metricasFila: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between"
   },
   metrica: {
     alignItems: "center",
-    flex: 1
+    minWidth: "30%",
+    marginTop: 8
   },
   metricaLabel: {
     fontSize: 10,

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Alert, View, Modal, Pressable, ActivityIndicator, StatusBar, Platform } from "react-native";
+import { Alert, View, Modal, Pressable, ActivityIndicator, StatusBar, Platform, ScrollView } from "react-native";
 import { Text, ProgressBar} from "react-native-paper";
 import { StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -7,6 +7,7 @@ import LoadingDots from "../components/LoadingDots";
 import { getRealmInstance } from "../realm";
 import { syncNaves } from "../useCases/navesUseCase";
 import { syncTablas } from "../useCases/tablasUseCase";
+import { syncSurcoExcepciones } from "../useCases/surcoExcepcionesUseCase";
 import { syncActividades } from "../useCases/actividadesUseCase";
 import { syncEmpleados } from "../useCases/empleadosUseCase";
 import { syncEmpleadosCapturados } from "../useCases/empleadosCapturadosUseCase";
@@ -18,6 +19,7 @@ import { marcarSincronizado } from "../utils/sincronizacionEstado";
 const PASOS_INICIALES = [
   { key: "naves", label: "Naves" },
   { key: "tablas", label: "Tablas" },
+  { key: "excepcionesSurco", label: "Excepciones de surco" },
   { key: "actividades", label: "Actividades" },
   { key: "empleados", label: "Empleados" },
   { key: "empleadosCapturados", label: "Empleados capturados" },
@@ -102,6 +104,13 @@ export default function LoadingScreen({ navigation }) {
                   ));
                   setProgressBarValue(0.3);
 
+                  resultados.push(await runStep("excepcionesSurco", () =>
+                    syncSurcoExcepciones(realmInstance, userData[0].codigo, semana[0].CodigoTemporada, datosToken.token),
+                    null,
+                    { falseEsError: false }
+                  ));
+                  setProgressBarValue(0.38);
+
                   resultados.push(await runStep("actividades", () =>
                     syncActividades(realmInstance, userData[0].codigo, semana[0].CodigoTemporada, datosToken.token),
                     "La consulta de actividades no retornó datos válidos."
@@ -185,6 +194,10 @@ export default function LoadingScreen({ navigation }) {
       const info = error instanceof ApiError
         ? { message: error.message, codigo: error.codigo, status: error.status }
         : { message: error?.message || String(error) };
+      console.log(`[sync:${key}] ERROR`, JSON.stringify(info, null, 2));
+      if (error?.cause) {
+        console.log(`[sync:${key}] cause`, error.cause);
+      }
       setPasos((prev) => prev.map((p) => (p.key === key ? { ...p, status: "error", error: info } : p)));
       return false;
     }
@@ -332,25 +345,27 @@ async function borrar_token() {
           <Text style={styles.progresoTexto}>{Math.round(progressBarValue * 100)}%</Text>
         </View>
 
-        <View style={styles.listaPasos}>
-          {pasos.map((paso) => (
-            <Pressable
-              key={paso.key}
-              style={({ pressed }) => [
-                styles.filaPaso,
-                paso.status === "error" && styles.filaPasoError,
-                pressed && paso.status === "error" && { opacity: 0.7 }
-              ]}
-              disabled={paso.status !== "error"}
-              onPress={() => setPasoSeleccionado(paso)}
-            >
-              {renderIconoPaso(paso.status)}
-              <Text style={styles.textoPaso}>{paso.label}</Text>
-              {paso.status === "error" && (
-                <Ionicons name="chevron-forward" size={18} color="#dc2626" />
-              )}
-            </Pressable>
-          ))}
+        <View style={[styles.listaPasos, { flex: 1 }]}>
+          <ScrollView showsVerticalScrollIndicator={false}>
+            {pasos.map((paso) => (
+              <Pressable
+                key={paso.key}
+                style={({ pressed }) => [
+                  styles.filaPaso,
+                  paso.status === "error" && styles.filaPasoError,
+                  pressed && paso.status === "error" && { opacity: 0.7 }
+                ]}
+                disabled={paso.status !== "error"}
+                onPress={() => setPasoSeleccionado(paso)}
+              >
+                {renderIconoPaso(paso.status)}
+                <Text style={styles.textoPaso}>{paso.label}</Text>
+                {paso.status === "error" && (
+                  <Ionicons name="chevron-forward" size={18} color="#dc2626" />
+                )}
+              </Pressable>
+            ))}
+          </ScrollView>
         </View>
 
         {sincronizacionTerminada && !huboErrores && (
@@ -440,7 +455,8 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
     paddingHorizontal: 24,
-    paddingTop: 28
+    paddingTop: 28,
+    paddingBottom: 16
   },
   progresoFila: {
     flexDirection: "row",

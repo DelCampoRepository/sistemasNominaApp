@@ -1,4 +1,5 @@
 import { finDiaCuliacanFecha, inicioDiaCuliacanFecha } from "../utils/obtenerHoraCuliacan";
+import { esActividadPorSurco, calcularAvanceEfectivoSurcos } from "../utils/calcularAvanceSurcos";
 
 const redondear2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -70,7 +71,7 @@ export  function  obtenerActividadesLote(realm, params){
 // avance por surcos, esa foto puede quedar vieja. Para SCO se recalcula en
 // vivo sumando los registros reales de Surco de ese mismo día.
 function avanceRealDeEmpleado(elemento, realm){
-    if (elemento.codUnidad?.trim() !== "SCO") {
+    if (!esActividadPorSurco(elemento.codUnidad)) {
         return elemento.Avances;
     }
 
@@ -86,8 +87,10 @@ function avanceRealDeEmpleado(elemento, realm){
         finDiaCuliacanFecha(elemento.FechaCaptura)
     );
 
-    return redondear2(
-        Array.from(surcos).reduce((acc, s) => acc + s.avanceAcum, 0)
+    return calcularAvanceEfectivoSurcos(
+        Array.from(surcos),
+        { codigoLote: elemento.CodigoLote, codigoNave: elemento.CodigoNave, codigoTabla: elemento.CodTabla },
+        realm
     );
 }
 

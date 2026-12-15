@@ -78,6 +78,19 @@ export const finDiaAyer = () => {
 };
 
 
+// Fin de "ayer" en calendario puro, SIN la regla de salto de domingo.
+// Úsalo para ventanas que cuentan días calendario consecutivos (p.ej. el
+// bloqueo por dias_frecuencia_surcos); inicioDiaAyer/finDiaAyer saltan el
+// domingo a propósito para otros casos (duplicar capturas del día anterior)
+// y no deben usarse para contar días.
+export const finDiaAyerCalendario = () => {
+  return new Date(DateTime.now()
+    .setZone('America/Mazatlan')
+    .minus({ days: 1 })
+    .endOf('day')
+    .toMillis());
+};
+
 export const inicioDiaCuliacanFecha = (fecha) => {
   const base = fecha ? DateTime.fromJSDate(new Date(fecha)) : DateTime.now();
   return new Date(base

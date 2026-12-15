@@ -20,6 +20,7 @@ import { ActividadesPorEmpleadoSchema } from "./ActividadesPorEmpleado";
 import { SurcoAvanceSchema } from "./SurcoAvanceSchema";
 import { CredencialesSchema } from "./CredencialesSchema";
 import { PatronSchema } from "./PatronSchema";
+import { SurcoExcepcionSchema } from "./SurcoExcepcion";
 //importa nave schema
 
 export const schemas = [
@@ -44,6 +45,7 @@ export const schemas = [
   ActividadesPorEmpleadoSchema,
   SurcoAvanceSchema,
   CredencialesSchema,
-  PatronSchema
+  PatronSchema,
+  SurcoExcepcionSchema
 
 ];

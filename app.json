@@ -2,7 +2,7 @@
   "expo": {
     "name": "Actividades",
     "slug": "Actividades",
-    "version": "2.0.0",
+    "version": "2.0.1",
     "orientation": "portrait",
     "icon": "./assets/Logo-origin.png",
     "userInterfaceStyle": "light",
@@ -20,7 +20,8 @@
         "foregroundImage": "./assets/adaptive-icon-logo.png",
         "backgroundColor": "#ffffff"
       },
-      "package": "com.sistemanomina.app"
+      "package": "com.sistemanomina.app",
+      "versionCode": 3
     },
     "web": {
       "favicon": "./assets/favicon.png"

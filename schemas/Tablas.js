@@ -9,7 +9,8 @@ export const TablaSchema = {
     CantidadSurcos: "int",
     CodigoJefeNave: "string",
     idCompuesto: "string",
-    tieneSurcos: { type: "bool", default: false }
+    tieneSurcos: { type: "bool", default: false },
+    MetrosSurco: "double?"
   },
   primaryKey: `idCompuesto`
 };

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
-import { ahoraTimestamp, finDiaAyer, finDiaCuliacan, inicioDiaCuliacan, inicioDiaCuliacanFecha } from "../../utils/obtenerHoraCuliacan";
+import { ahoraTimestamp, finDiaAyerCalendario, finDiaCuliacan, inicioDiaCuliacan, inicioDiaCuliacanFecha } from "../../utils/obtenerHoraCuliacan";
 import { marcarPendienteSincronizacion } from "../../utils/sincronizacionEstado";
+import { buscarTabla, obtenerMetrosDeSurco } from "../../utils/calcularAvanceSurcos";
 import { Alert } from "react-native";
 
 const redondear2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -26,20 +27,17 @@ useEffect(() =>{
          function inicializar(){
             setSemana(realmInstance.objects("Semana")[0]?.CodigoSemana ||"");
 
-            const cantidadSurcosTabla = realmInstance
-            .objects("Tablas")
-            .filtered(
-                `
-                CodigoLote  == $0 AND 
-                CodigoNave  == $1 AND
-                CodigoTabla == $2`,
+            const tablaActual = buscarTabla(
+                realmInstance,
                 datosActividad.codigoLote,
                 datosActividad.codigoNave,
                 datosActividad.codigoTabla
-            )[0].CantidadSurcos;
+            );
+            const cantidadSurcosTabla = tablaActual?.CantidadSurcos;
+            const metrosNormalTabla = tablaActual?.MetrosSurco;
 
             if(cantidadSurcosTabla){
-                generarListaBase(cantidadSurcosTabla);
+                generarListaBase(cantidadSurcosTabla, metrosNormalTabla);
                 buscarSurcosDiaActual();
                 buscarSurcosDiasAnteriores();
                 actualizarSurcosRenderFraccion();
@@ -55,13 +53,26 @@ useEffect(() =>{
 );
 
 
-function generarListaBase(cantidad){
+function generarListaBase(cantidad, metrosNormalTabla){
         const listaBase = [];
 
         if(cantidad > 0)
         {
             for(let i =1; i<=cantidad; i++)
             {
+                const metrosSurco = metrosNormalTabla
+                    ? obtenerMetrosDeSurco(
+                        realmInstance,
+                        {
+                            codigoLote: datosActividad.codigoLote,
+                            codigoNave: datosActividad.codigoNave,
+                            codigoTabla: datosActividad.codigoTabla
+                        },
+                        i,
+                        metrosNormalTabla
+                    )
+                    : null;
+
                 const SurcoBase ={
                     surco: i,
                     avanceAcum: 0,
@@ -71,7 +82,13 @@ function generarListaBase(cantidad){
                     codEmpleado:"",
                     seleccionado:false,
                     fecha:"",
-                    primerFraccionado: false
+                    primerFraccionado: false,
+                    metrosSurco,
+                    // Distingue "este renglón refleja un aporte mío capturado
+                    // hoy" (seguro de re-guardar) de "solo se está mostrando
+                    // un ciclo/avance histórico de días anteriores" (NO debe
+                    // re-guardarse: ver guardarSurcosSeleccionados).
+                    avanceDeHoy: false
                 };
 
                 listaBase.push(SurcoBase);
@@ -103,8 +120,8 @@ function handlePress(surcoPresionado) {
   const seleccionando = !surcoPresionado.seleccionado;
 
   const cambios = seleccionando
-    ? { seleccionado: true,  estado: "gr", codEmpleado: datosActividad.codigoEmpleado, avanceAcum: 1 }
-    : { seleccionado: false, estado: "w",  codEmpleado: "",                             avanceAcum: 0 };
+    ? { seleccionado: true,  estado: "gr", codEmpleado: datosActividad.codigoEmpleado, avanceAcum: 1, avanceDeHoy: true }
+    : { seleccionado: false, estado: "w",  codEmpleado: "",                             avanceAcum: 0, avanceDeHoy: false };
 
   setListaSurcos(prev => prev.map(surco =>
     surco.surco === surcoPresionado.surco ? { ...surco, ...cambios } : surco
@@ -129,7 +146,10 @@ function diasTranscurridosDesde(fecha){
 // registros, sin importar qué tan recientes sean.
 function resolverCiclo(ancla, candidatos, dias){
     if (!ancla) return null;
-    if (diasTranscurridosDesde(ancla.fecha) > dias) return null;
+    // Se cuenta el dia del ancla como el primero del lapso: si
+    // dias_frecuencia_surcos = 7 y el ancla fue el 26, queda bloqueado
+    // 26-2 dic (7 dias) y libre desde el 3 (>= dias, no > dias).
+    if (diasTranscurridosDesde(ancla.fecha) >= dias) return null;
 
     const registros = candidatos.filter(
         o => new Date(o.fecha) >= new Date(ancla.fecha)
@@ -260,7 +280,7 @@ function mostrarAportesDeSurco(numeroSurco){
         `,
         String(numeroSurco),
         1,
-        restarDias(finDiaAyer(), dias),
+        restarDias(finDiaAyerCalendario(), Math.max(dias - 1, 0)),
         finDiaCuliacan(),
         datosActividad.codigoLote,
         datosActividad.codigoNave,
@@ -314,6 +334,16 @@ function recalcularSurcoIndividual(numeroSurcoParam){
         const fechaMasReciente = new Date(masReciente.fecha);
         const esDeHoy = fechaMasReciente >= inicioDiaCuliacan() && fechaMasReciente <= finDiaCuliacan();
 
+        // Igual que en actualizarSurcosRenderFraccion: solo es seguro
+        // re-guardar este renglón si MI aporte al ciclo incluye un registro
+        // de hoy; si lo que queda tras borrar es puro historial de días
+        // anteriores, no debe resucitarse al presionar "Agregar avances".
+        const miAporteEsDeHoy = registros.some(
+            o => o.codEmpleado === datosActividad.codigoEmpleado &&
+                new Date(o.fecha) >= inicioDiaCuliacan() &&
+                new Date(o.fecha) <= finDiaCuliacan()
+        );
+
         let nuevoEstado;
         if (!yaCompleto) {
             nuevoEstado = "o";
@@ -335,7 +365,8 @@ function recalcularSurcoIndividual(numeroSurcoParam){
                     fecha: new Date(masReciente.fecha).toLocaleDateString(),
                     avanceAcum: miAporte,
                     avanceTotalOtros: aporteOtros,
-                    avanceCompleto
+                    avanceCompleto,
+                    avanceDeHoy: miAporteEsDeHoy
                   }
                 : surco
         ));
@@ -358,7 +389,7 @@ function recalcularSurcoIndividual(numeroSurcoParam){
         `,
         String(numeroSurco),
         1,
-        restarDias(finDiaAyer(), dias),
+        restarDias(finDiaAyerCalendario(), Math.max(dias - 1, 0)),
         finDiaCuliacan(),
         datosActividad.codigoLote,
         datosActividad.codigoNave,
@@ -380,7 +411,10 @@ function recalcularSurcoIndividual(numeroSurcoParam){
                     avanceCompleto: 1,
                     codEmpleado: registro.codEmpleado,
                     fecha: new Date(registro.fecha).toLocaleDateString(),
-                    primerFraccionado: false
+                    primerFraccionado: false,
+                    avanceDeHoy: datosActividad.codigoEmpleado === registro.codEmpleado &&
+                        new Date(registro.fecha) >= inicioDiaCuliacan() &&
+                        new Date(registro.fecha) <= finDiaCuliacan()
                   }
                 : surco
         ));
@@ -398,7 +432,8 @@ function recalcularSurcoIndividual(numeroSurcoParam){
                 codEmpleado: "",
                 seleccionado: false,
                 fecha: "",
-                primerFraccionado: false
+                primerFraccionado: false,
+                avanceDeHoy: false
               }
             : surco
     ));
@@ -573,8 +608,20 @@ function handleLongPress(surcoPresionado){
 }
 
 function guardarSurcosSeleccionados(){
-   
-    const surcosSelec = listaSurcos.filter(surco =>  surco.estado === "gr" || surco.estado ==="o");
+
+    // avanceDeHoy exige que mi aporte a ese surco tenga un registro fechado
+    // hoy (recién tocado en esta sesión o ya guardado hoy mismo). Sin esto,
+    // cualquier surco fraccionado abierto de días anteriores que solo se
+    // estaba MOSTRANDO en la cuadrícula (estado "o", puesto por
+    // actualizarSurcosRenderFraccion para que se vea el ciclo vigente) se
+    // volvía a guardar como si fuera un aporte nuevo cada vez que se
+    // presionaba "Agregar avances", duplicando el aporte viejo con fecha de
+    // hoy (reportado: surcos fraccionados de días anteriores se completaban
+    // solos, y un aporte recién borrado en el modal de aportes reaparecía
+    // al confirmar).
+    const surcosSelec = listaSurcos.filter(surco =>
+        surco.avanceDeHoy && (surco.estado === "gr" || surco.estado ==="o")
+    );
 
    // console.log(JSON.stringify(surcosSelec,null,2));
     eliminarRegistrosAnteriores();
@@ -615,9 +662,48 @@ function eliminarRegistrosAnteriores(){
 
 function guardarSurcosNuevos(listaSurcos){
  //console.log(JSON.stringify(listaSurcos,null,2))
-    if(listaSurcos.length === 0)
-        return;
    try{
+
+    // Si se desmarcaron todos los surcos (ej. se quita el unico que estaba
+    // seleccionado), no hay nada que crear en Surco, pero el
+    // EmpleadoCapturado de hoy sigue existiendo con los valores viejos y
+    // debe quedar en 0 / pendiente de enviar. El return temprano anterior
+    // se saltaba esto por completo, dejando el estado "Sincronizado"
+    // aunque ya no quedara ningun avance real.
+    if(listaSurcos.length === 0){
+        const empVacio = realmInstance
+        .objects("EmpleadoCapturado")
+        .filtered(`
+            CodigoEmpleado == $0 AND
+            CodigoLote == $1 AND
+            CodigoNave == $2 AND
+            CodTabla == $3 AND
+            CodigoActividad == $4 AND
+            CodigoAvance == $5 AND
+            FechaCaptura >= $6 AND
+            FechaCaptura <= $7`,
+            datosActividad.codigoEmpleado,
+            datosActividad.codigoLote,
+            datosActividad.codigoNave,
+            datosActividad.codigoTabla,
+            datosActividad.CodigoActividad,
+            datosActividad.CodigoAvance,
+            inicioDiaCuliacan(),
+            finDiaCuliacan()
+        );
+
+        if (empVacio.length > 0) {
+            realmInstance.write(() => {
+                empVacio[0].Avances = 0;
+                empVacio[0].surcos = [];
+                if (empVacio[0].estado === 1 || empVacio[0].estado === 2) {
+                    empVacio[0].estado = 0;
+                }
+                marcarPendienteSincronizacion(realmInstance);
+            });
+        }
+        return;
+    }
 
     const userData = realmInstance.objects("UserData");
 
@@ -743,14 +829,19 @@ function buscarSurcosDiaActual(){
 
         const encontrado = surcosGuardadosHoy.find((o) => o.surco == item.surco);
         
-        return encontrado ? 
-        {...item, 
-            seleccionado: encontrado.seleccionado, 
+        return encontrado ?
+        {...item,
+            seleccionado: encontrado.seleccionado,
             estado: datosActividad.codigoEmpleado === encontrado.codEmpleado ? encontrado.estado:"g",
             avanceAcum: encontrado.avanceAcum,
             avanceTotalOtros: 0,
             codEmpleado:encontrado.codEmpleado,
-            fecha:   new Date(encontrado.fecha).toLocaleDateString()
+            fecha:   new Date(encontrado.fecha).toLocaleDateString(),
+            // Es un registro real ya guardado HOY para este empleado: es
+            // seguro re-guardarlo (no crea un duplicado nuevo, el valor es
+            // el mismo). Si es de otro empleado no importa: su estado "g"
+            // ya queda fuera del filtro de guardarSurcosSeleccionados.
+            avanceDeHoy: datosActividad.codigoEmpleado === encontrado.codEmpleado
         }: item;
     }));
 }
@@ -771,8 +862,11 @@ function buscarSurcosDiasAnteriores(){
         `,
       
         1,
-        restarDias(finDiaAyer(),dias),
-        finDiaAyer(),
+        // El dia del registro cuenta como el primero del lapso: con
+        // dias_frecuencia_surcos=7 y un registro del 26, el bloqueo dura
+        // hasta el 2 (7 dias) y queda libre el 3, no el 4.
+        restarDias(finDiaAyerCalendario(), Math.max(dias - 1, 0)),
+        finDiaAyerCalendario(),
         datosActividad.codigoLote,
         datosActividad.codigoNave,
         datosActividad.codigoTabla,
@@ -791,7 +885,8 @@ function buscarSurcosDiasAnteriores(){
             avanceAcum: encontrado.avanceAcum,
             avanceTotalOtros: 0,
             codEmpleado:encontrado.codEmpleado,
-            fecha:  new Date(encontrado.fecha).toLocaleDateString()
+            fecha:  new Date(encontrado.fecha).toLocaleDateString(),
+            avanceDeHoy: false
         }: item;
     }));
 }
@@ -904,6 +999,15 @@ function actualizarSurcosRenderFraccion() {
         (a, b) => new Date(b.fecha) - new Date(a.fecha)
       )[0];
 
+      // Si MI aporte a este ciclo no tiene ningún registro fechado hoy,
+      // este renglón solo está mostrando un avance histórico (de días
+      // anteriores, mío o de otros) para que se vea en la cuadrícula; NO
+      // debe re-guardarse al presionar "Agregar avances" sin que yo haya
+      // tocado este surco en esta sesión (ver guardarSurcosSeleccionados).
+      const miAporteEsDeHoy = registros.some(
+        o => o.codEmpleado === datosActividad.codigoEmpleado && esDeHoy(o.fecha)
+      );
+
       // Mientras el surco NO llegue a la unidad y el ciclo siga vigente,
       // queda abierto ("o") para que cualquier empleado siga aportando.
       if (!yaCompleto) {
@@ -916,7 +1020,8 @@ function actualizarSurcosRenderFraccion() {
           fecha: new Date(masReciente.fecha).toLocaleDateString(),
           avanceAcum: miAporte,
           avanceTotalOtros: aporteOtros,
-          avanceCompleto
+          avanceCompleto,
+          avanceDeHoy: miAporteEsDeHoy
         };
       }
 
@@ -938,7 +1043,8 @@ function actualizarSurcosRenderFraccion() {
           fecha: new Date(masReciente.fecha).toLocaleDateString(),
           avanceAcum: miAporte,
           avanceTotalOtros: aporteOtros,
-          avanceCompleto
+          avanceCompleto,
+          avanceDeHoy: false
         };
       }
 
@@ -957,7 +1063,8 @@ function actualizarSurcosRenderFraccion() {
           : new Date(masReciente.fecha).toLocaleDateString(),
         avanceAcum: miAporte,
         avanceTotalOtros: aporteOtros,
-        avanceCompleto
+        avanceCompleto,
+        avanceDeHoy: miAporteEsDeHoy
       };
     }));
 

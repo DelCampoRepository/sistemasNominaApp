@@ -1,6 +1,7 @@
 import React from "react";
 import { View, Text, FlatList, StyleSheet } from "react-native";
 import { inicioDiaCuliacanFecha, finDiaCuliacanFecha } from "../../../utils/obtenerHoraCuliacan";
+import { esActividadPorSurco, calcularAvanceEfectivoSurcos } from "../../../utils/calcularAvanceSurcos";
 
 export default function DetalleActividadEmpleadoCard({ item, formatFecha, realmInstance }) {
   const esPendiente = !(item.estado > 0);
@@ -15,7 +16,7 @@ export default function DetalleActividadEmpleadoCard({ item, formatFecha, realmI
   // o corrige un aporte individual en el modal de surcos, esa foto queda
   // desactualizada. Para este reporte se recalcula en vivo desde la tabla
   // Surco, usando el mismo día que este registro (FechaCaptura).
-  const esPorSurco = item.codUnidad?.trim() === "SCO";
+  const esPorSurco = esActividadPorSurco(item.codUnidad);
 
   const surcosDelDia = esPorSurco && realmInstance
     ? Array.from(
@@ -34,7 +35,11 @@ export default function DetalleActividadEmpleadoCard({ item, formatFecha, realmI
     : null;
 
   const avanceMostrado = surcosDelDia
-    ? surcosDelDia.reduce((acc, s) => acc + s.avanceAcum, 0)
+    ? calcularAvanceEfectivoSurcos(
+        surcosDelDia,
+        { codigoLote: item.CodigoLote, codigoNave: item.CodigoNave, codigoTabla: item.CodTabla },
+        realmInstance
+      )
     : item.Avances;
 
   const surcosMostrados = surcosDelDia

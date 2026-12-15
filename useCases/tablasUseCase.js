@@ -45,7 +45,8 @@ async function guardarTablasEnRealm(realmInstance, data ) {
                     CodigoTabla: parseInt(tabla.codigoTabla),
                     Descripcion: tabla.descripcion,
                     CantidadSurcos: parseInt(tabla.cantidadSurcos),
-                    CodigoJefeNave: tabla.codigoUsuario
+                    CodigoJefeNave: tabla.codigoUsuario,
+                    MetrosSurco: parseFloat(tabla.metrosSurco)
                   },
                   "modified"
                 );

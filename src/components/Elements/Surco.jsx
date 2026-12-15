@@ -1,11 +1,18 @@
 import React from "react";
 import { Text, StyleSheet, Pressable, TouchableOpacity } from "react-native";
 
+const formatearFechaChip = (fechaStr) => {
+  if (!fechaStr) return "";
+  const partes = fechaStr.split("/");
+  return partes.length >= 2 ? `${partes[0]}/${partes[1]}` : fechaStr;
+};
+
 export default function Surco({
   item,
   onPressSurco,
   onLongPressSurco,
-  setSumadorSurcos
+  setSumadorSurcos,
+  anchoItem
 }) {
   // Determinamos si el surco está bloqueado (ocupado al 100% por otros)
   const esGris = item.estado === "g" || item.estado ==="b" || item.estado === "r";
@@ -37,12 +44,25 @@ export default function Surco({
       onLongPress={() => onLongPressSurco(item)}
       style={[
         styles.mainContainer,
+        anchoItem ? { width: anchoItem } : null,
         {
           backgroundColor: obtenerColor(),
           borderColor: item.estado === "w" ? "#ccc" : "transparent"
         }
       ]}
     >
+      {!!item.fecha && (
+        <Text
+          style={[
+            styles.textoFecha,
+            { color: item.estado === "w" ? "#000" : "#fff" }
+          ]}
+          numberOfLines={1}
+        >
+          {formatearFechaChip(item.fecha)}
+        </Text>
+      )}
+
       <Text
         style={[
           styles.textoSurco,
@@ -54,6 +74,18 @@ export default function Surco({
       >
         {item.surco}
       </Text>
+
+      {item.metrosSurco != null && (
+        <Text
+          style={[
+            styles.textoMetros,
+            { color: item.estado === "w" ? "#000" : "#fff" }
+          ]}
+          numberOfLines={1}
+        >
+          {item.metrosSurco}m
+        </Text>
+      )}
 
       {/* Si es naranja, mostramos el valor decimal debajo */}
       {(item.estado === "o" || (item.estado === "g" && item.avanceAcum <1 )|| (item.estado === "b" && item.avanceAcum <1 ) || (item.estado === "r" && item.avanceAcum <1 ))&& (
@@ -70,16 +102,27 @@ export default function Surco({
 const styles = StyleSheet.create({
   mainContainer: {
     width: 51,
-    height: 60,
+    minHeight: 60,
     borderRadius: 8,
     margin: 6,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
+    paddingVertical: 4,
     elevation: 2 // Sombra para Android
+  },
+  textoFecha: {
+    fontSize: 8,
+    fontWeight: "700",
+    marginBottom: 1
   },
   textoSurco: {
     fontWeight: "bold"
+  },
+  textoMetros: {
+    fontSize: 8,
+    fontWeight: "600",
+    marginTop: 1
   },
   textoAvance: {
     fontSize: 10,
